@@ -30,11 +30,7 @@ const sampleResponseSchema = z.object({
 });
 
 const savedResponseSchema = z.object({
-  issues: z.array(
-    issueSchema.extend({
-      id: z.uuid(),
-    }),
-  ),
+  issues: z.array(issueSchema.extend({ id: z.uuid() })),
 });
 
 const errorResponseSchema = z.object({
@@ -44,6 +40,7 @@ const errorResponseSchema = z.object({
 export function RepositoryForm() {
   const [isLoading, setIsLoading] = useState(false);
   const [repositoryUrl, setRepositoryUrl] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
   const [message, setMessage] = useState("");
   const [issues, setIssues] = useState<Issue[] | null>(null);
 
@@ -114,7 +111,7 @@ export function RepositoryForm() {
     }
   }
 
-  async function handleLoadSaved() {
+  async function handleLoadSaved(searchText?: string) {
     if (isLoading) {
       return;
     }
@@ -130,32 +127,44 @@ export function RepositoryForm() {
       return;
     }
 
+    const query = searchText?.trim();
+
+    if (query !== undefined && (query.length < 2 || query.length > 200)) {
+      setMessage("Enter between 2 and 200 characters to search.");
+      return;
+    }
+
+    const isSearch = query !== undefined;
+    const failureMessage = isSearch
+      ? "Could not search saved issues. Try again later."
+      : "Could not load saved issues. Try again later.";
+
     setIsLoading(true);
-    setMessage("Loading saved issues…");
+    setMessage(isSearch ? "Searching saved issues…" : "Loading saved issues…");
 
     try {
       const parameters = new URLSearchParams({
         repositoryUrl: repositoryUrl.trim(),
       });
 
-      const response = await fetch(
-        `/api/repositories/issues?${parameters.toString()}`,
-        {
-          cache: "no-store",
-          signal: AbortSignal.timeout(15_000),
-        },
-      );
+      const endpoint = isSearch
+        ? "/api/repositories/search"
+        : "/api/repositories/issues";
+
+      if (query !== undefined) {
+        parameters.set("query", query);
+      }
+
+      const response = await fetch(`${endpoint}?${parameters.toString()}`, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(15_000),
+      });
 
       const data: unknown = await response.json();
 
       if (!response.ok) {
         const errorResult = errorResponseSchema.safeParse(data);
-
-        setMessage(
-          errorResult.success
-            ? errorResult.data.error
-            : "Could not load saved issues.",
-        );
+        setMessage(errorResult.success ? errorResult.data.error : failureMessage);
         return;
       }
 
@@ -166,12 +175,16 @@ export function RepositoryForm() {
         return;
       }
 
-      setIssues(savedResult.data.issues);
+      const savedIssues = savedResult.data.issues;
+
+      setIssues(savedIssues);
       setMessage(
-        `Loaded ${savedResult.data.issues.length} saved issues, up to 20. GitHub was not contacted. Saved data may be older than GitHub.`,
+        isSearch
+          ? `Found ${savedIssues.length} saved issues matching “${query}”, up to 20.`
+          : `Loaded ${savedIssues.length} saved issues, up to 20. Saved data may be older than GitHub.`,
       );
     } catch {
-      setMessage("Could not load saved issues. Try again later.");
+      setMessage(failureMessage);
     } finally {
       setIsLoading(false);
     }
@@ -184,7 +197,6 @@ export function RepositoryForm() {
       </label>
 
       <input
-        disabled={isLoading}
         id="repository-url"
         name="repositoryUrl"
         type="text"
@@ -194,6 +206,7 @@ export function RepositoryForm() {
           setMessage("");
           setIssues(null);
         }}
+        disabled={isLoading}
         placeholder="https://github.com/owner/repository"
         autoCapitalize="none"
         spellCheck={false}
@@ -202,7 +215,7 @@ export function RepositoryForm() {
       />
 
       <p id="repository-help" className="text-sm text-gray-600">
-        Use a repository homepage, not an issue or pull request link.
+        Use the repository homepage URL.
       </p>
 
       <div className="flex flex-wrap gap-3">
@@ -214,9 +227,42 @@ export function RepositoryForm() {
           type="button"
           variant="outline"
           disabled={isLoading}
-          onClick={handleLoadSaved}
+          onClick={() => void handleLoadSaved()}
         >
           Load saved issues
+        </Button>
+      </div>
+
+      <div className="space-y-2">
+        <label htmlFor="issue-search" className="block text-sm font-medium">
+          Search saved issues
+        </label>
+
+        <input
+          id="issue-search"
+          type="search"
+          value={searchQuery}
+          onChange={(event) => setSearchQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              void handleLoadSaved(searchQuery);
+            }
+          }}
+          disabled={isLoading}
+          maxLength={200}
+          aria-describedby="repository-message"
+          placeholder="e.g. theme"
+          className="min-h-12 w-full rounded-md border border-input bg-background px-3 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        />
+
+        <Button
+          type="button"
+          variant="outline"
+          disabled={isLoading}
+          onClick={() => void handleLoadSaved(searchQuery)}
+        >
+          Search
         </Button>
       </div>
 
