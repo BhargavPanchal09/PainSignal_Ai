@@ -41,6 +41,7 @@ export function RepositoryForm() {
   const [isLoading, setIsLoading] = useState(false);
   const [repositoryUrl, setRepositoryUrl] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchMode, setSearchMode] = useState<"keyword" | "similarity">("keyword");
   const [message, setMessage] = useState("");
   const [issues, setIssues] = useState<Issue[] | null>(null);
 
@@ -135,6 +136,7 @@ export function RepositoryForm() {
     }
 
     const isSearch = query !== undefined;
+    const isSimilarity = isSearch && searchMode === "similarity";
     const failureMessage = isSearch
       ? "Could not search saved issues. Try again later."
       : "Could not load saved issues. Try again later.";
@@ -153,11 +155,12 @@ export function RepositoryForm() {
 
       if (query !== undefined) {
         parameters.set("query", query);
+        parameters.set("mode", searchMode);
       }
 
       const response = await fetch(`${endpoint}?${parameters.toString()}`, {
         cache: "no-store",
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(isSimilarity ? 90_000 : 15_000),
       });
 
       const data: unknown = await response.json();
@@ -178,11 +181,15 @@ export function RepositoryForm() {
       const savedIssues = savedResult.data.issues;
 
       setIssues(savedIssues);
-      setMessage(
-        isSearch
-          ? `Found ${savedIssues.length} saved issues matching “${query}”, up to 20.`
-          : `Loaded ${savedIssues.length} saved issues, up to 20. Saved data may be older than GitHub.`,
-      );
+      if (isSimilarity && savedIssues.length > 0) {
+        setMessage(
+          `Showing the ${savedIssues.length} closest saved issues for “${query}”. Check the original reports to judge relevance.`,
+        );
+      } else if (isSearch) {
+        setMessage(`Found ${savedIssues.length} saved issues matching “${query}”.`);
+      } else {
+        setMessage(`Loaded ${savedIssues.length} saved issues, up to 20. Saved data may be older than GitHub.`);
+      }
     } catch {
       setMessage(failureMessage);
     } finally {
@@ -252,18 +259,37 @@ export function RepositoryForm() {
           disabled={isLoading}
           maxLength={200}
           aria-describedby="repository-message"
-          placeholder="e.g. theme"
+          placeholder={searchMode === "similarity" ? "e.g. dark mode breaks" : "e.g. theme"}
           className="min-h-12 w-full rounded-md border border-input bg-background px-3 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         />
 
-        <Button
-          type="button"
-          variant="outline"
-          disabled={isLoading}
-          onClick={() => void handleLoadSaved(searchQuery)}
-        >
-          Search
-        </Button>
+        <div className="flex flex-wrap items-center gap-3">
+          <label htmlFor="search-mode" className="text-sm font-medium">
+            Search by
+          </label>
+          <select
+            id="search-mode"
+            value={searchMode}
+            onChange={(event) => {
+              setSearchMode(event.target.value === "similarity" ? "similarity" : "keyword");
+              setMessage("");
+              setIssues(null);
+            }}
+            disabled={isLoading}
+            className="min-h-9 rounded-md border border-input bg-background px-2 text-sm"
+          >
+            <option value="keyword">Keyword</option>
+            <option value="similarity">Similarity</option>
+          </select>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isLoading}
+            onClick={() => void handleLoadSaved(searchQuery)}
+          >
+            Search
+          </Button>
+        </div>
       </div>
 
       <p

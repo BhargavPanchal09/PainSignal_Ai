@@ -5,6 +5,7 @@ import { searchRepositoryIssues } from "@/lib/github/search-issues";
 
 const searchRequestSchema = z.object({
   repositoryUrl: repositoryReferenceSchema,
+  mode: z.enum(["keyword", "similarity"]).default("keyword"),
   query: z
     .string()
     .trim()
@@ -18,6 +19,7 @@ export async function GET(request: Request) {
   const result = searchRequestSchema.safeParse({
     repositoryUrl: url.searchParams.get("repositoryUrl") ?? "",
     query: url.searchParams.get("query") ?? "",
+    mode: url.searchParams.get("mode") ?? undefined,
   });
 
   if (!result.success) {
@@ -32,14 +34,23 @@ export async function GET(request: Request) {
   }
 
   const { owner, repository } = result.data.repositoryUrl;
-  const { query } = result.data;
+  const { query, mode } = result.data;
 
   try {
-    const issues = await searchRepositoryIssues(
-      owner,
-      repository,
-      query,
-    );
+    if (mode === "similarity") {
+      const { findSimilarRepositoryIssues, SIMILAR_ISSUE_LIMIT } =
+        await import("@/lib/github/similar-issues");
+      const issues = await findSimilarRepositoryIssues(owner, repository, query);
+      return Response.json({
+        repository: { owner, repository },
+        query,
+        mode,
+        issues,
+        limit: SIMILAR_ISSUE_LIMIT,
+      });
+    }
+
+    const issues = await searchRepositoryIssues(owner, repository, query);
 
     return Response.json({
       repository: { owner, repository },
