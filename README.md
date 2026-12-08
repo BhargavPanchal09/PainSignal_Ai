@@ -9,9 +9,17 @@ and inspect the original reports.
 
 Similar reports do not necessarily share the same root cause.
 
-## Status
+## Live demo
 
-Early development: project setup.
+[Open PainSignal AI](https://pain-signal-ai-jet.vercel.app) to explore potentially related issues from a public GitHub repository.
+
+1. Paste `https://github.com/jdan/98.css` into **GitHub repository URL**.
+2. Click **Analyze repository** to fetch and save a sample of recent issues, or **Load saved issues** to reuse an existing import.
+3. In **Search saved issues**, enter `the close button icon is missing`, select **Similarity**, and click **Search**.
+4. Try `#226` for an exact lookup of the window button icon report, if it was included in the saved sample. Use **View on GitHub** to read the original report.
+
+Keyword search matches text in saved titles and descriptions. Similarity search ranks a sample of saved issues by how closely they match your description.
+
 ## Dependency audit
 
 Checked on November 14, 2026:
