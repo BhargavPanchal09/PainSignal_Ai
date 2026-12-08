@@ -26,6 +26,7 @@ const sampleResponseSchema = z.object({
     pagesFetched: z.number().int().nonnegative(),
     entriesFetched: z.number().int().nonnegative(),
     issuesReturned: z.number().int().nonnegative(),
+    issuesRemoved: z.number().int().nonnegative().optional(),
   }),
 });
 
@@ -97,12 +98,15 @@ export function RepositoryForm() {
         return;
       }
 
-      const { pagesFetched, entriesFetched, issuesReturned } =
+      const { pagesFetched, entriesFetched, issuesReturned, issuesRemoved = 0 } =
         sampleResult.data.sample;
 
+      const removalMessage = issuesRemoved === 0
+        ? ""
+        : ` Removed ${issuesRemoved} saved ${issuesRemoved === 1 ? "issue" : "issues"} no longer available in this repository.`;
       setIssues(sampleResult.data.issues);
       setMessage(
-        `Saved ${issuesReturned} issues after checking ${entriesFetched} entries across ${pagesFetched} batches. Limits: 20 issues or 3 batches. Additional issues may be omitted.`,
+        `Saved ${issuesReturned} issues after checking ${entriesFetched} entries across ${pagesFetched} batches. Limits: 20 issues or 3 batches. Additional issues may be omitted.${removalMessage}`,
       );
     } catch {
       setMessage(
@@ -188,9 +192,11 @@ export function RepositoryForm() {
             ? `Found saved issue #${savedIssues[0].number}.`
             : `Issue ${query} is not saved for this repository.`,
         );
-      } else if (isSimilarity && savedIssues.length > 0) {
+      } else if (isSimilarity) {
         setMessage(
-          `Showing the ${savedIssues.length} closest saved issues for “${query}”. Check the original reports to judge relevance.`,
+          savedIssues.length === 0
+            ? `No close matches among recent saved issues for “${query}”.`
+            : `Showing close matches for “${query}” (${savedIssues.length}). Check the original reports to judge relevance.`,
         );
       } else if (isSearch) {
         setMessage(`Found ${savedIssues.length} saved issues matching “${query}”.`);
@@ -256,7 +262,11 @@ export function RepositoryForm() {
           id="issue-search"
           type="search"
           value={searchQuery}
-          onChange={(event) => setSearchQuery(event.target.value)}
+          onChange={(event) => {
+            setSearchQuery(event.target.value);
+            setMessage("");
+            setIssues(null);
+          }}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.nativeEvent.isComposing) {
               event.preventDefault();

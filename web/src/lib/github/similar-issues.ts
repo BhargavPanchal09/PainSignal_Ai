@@ -9,6 +9,8 @@ import { loadRepositoryIssues } from "@/lib/github/load-issues";
 
 const MODEL = "Xenova/all-MiniLM-L6-v2";
 export const SIMILAR_ISSUE_LIMIT = 5;
+// Calibrated against the Starlight and 98.css demo queries.
+const MIN_SIMILARITY = 0.32;
 
 let extractorPromise: Promise<FeatureExtractionPipeline> | undefined;
 
@@ -84,6 +86,7 @@ export async function findSimilarRepositoryIssues(
       );
       return { issue: { id, number, title, state, html_url }, score };
     })
+    .filter(({ score }) => score >= MIN_SIMILARITY)
     .sort((a, b) => b.score - a.score || b.issue.number - a.issue.number)
     .slice(0, SIMILAR_ISSUE_LIMIT)
     .map(({ issue }) => issue);

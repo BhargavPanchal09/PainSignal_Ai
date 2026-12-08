@@ -1,7 +1,12 @@
 import { z } from "zod";
 
 import { repositoryReferenceSchema } from "@/lib/github/repository-url";
-import { saveRepositoryIssues } from "@/lib/github/save-issues";
+import {
+  findSavedIssueCandidates,
+  saveRepositoryIssues,
+  type CheckedSavedIssue,
+  type SavedIssueCandidate,
+} from "@/lib/github/save-issues";
 
 const requestSchema = z.object({
   repositoryUrl: repositoryReferenceSchema,
@@ -23,6 +28,46 @@ const githubEntrySchema = z.object({
 const ENTRIES_PER_PAGE = 30;
 const MAX_PAGES = 3;
 const MAX_ISSUES = 20;
+
+const githubHeaders = { Accept: "application/vnd.github+json" };
+
+async function checkSavedIssue(
+  issuesUrl: URL,
+  candidate: SavedIssueCandidate,
+  signal: AbortSignal,
+): Promise<CheckedSavedIssue | null> {
+  try {
+    const response = await fetch(new URL(`${issuesUrl.pathname}/${candidate.number}`, issuesUrl), {
+      headers: githubHeaders,
+      cache: "no-store",
+      redirect: "manual",
+      signal,
+    });
+
+    // GitHub uses 301 for transferred issues and 404 or 410 for missing issues.
+    if ([301, 404, 410].includes(response.status)) {
+      return { candidate, issue: null };
+    }
+    if (!response.ok) {
+      return null;
+    }
+
+    const result = githubEntrySchema.safeParse(await response.json());
+    if (!result.success || result.data.number !== candidate.number) {
+      return null;
+    }
+
+    const issue = result.data;
+    if (issue.pull_request !== undefined || String(issue.id) !== candidate.github_id) {
+      return { candidate, issue: null };
+    }
+
+    return { candidate, issue };
+  } catch {
+    // An inconclusive check must never remove a saved issue.
+    return null;
+  }
+}
 
 export async function POST(request: Request) {
   let body: unknown;
@@ -74,13 +119,18 @@ export async function POST(request: Request) {
       githubUrl.searchParams.set("page", String(page));
 
       const response = await fetch(githubUrl, {
-        headers: {
-          Accept: "application/vnd.github+json",
-        },
+        headers: githubHeaders,
         cache: "no-store",
         signal,
-        redirect: "error",
+        redirect: "manual",
       });
+
+      if ([301, 302, 303, 307, 308].includes(response.status)) {
+        return Response.json(
+          { error: "GitHub redirected this repository. Open it on GitHub and paste its current homepage URL." },
+          { status: 409 },
+        );
+      }
 
       if (!response.ok) {
         if (response.status === 404) {
@@ -106,7 +156,12 @@ export async function POST(request: Request) {
         );
       }
 
-      const data: unknown = await response.json();
+      const data: unknown = await response.json().catch((error: unknown) => {
+        if (error instanceof SyntaxError) {
+          return null;
+        }
+        throw error;
+      });
       const parsed = z.array(githubEntrySchema).safeParse(data);
 
       if (!parsed.success) {
@@ -152,8 +207,19 @@ export async function POST(request: Request) {
       state: entry.state,
       html_url: entry.html_url,
     }));
+    let issuesRemoved: number;
     try {
-      await saveRepositoryIssues({ owner, repository }, issues);
+      const reference = { owner, repository };
+      let checkedIssues: CheckedSavedIssue[] = [];
+      if (!signal.aborted) {
+        const candidates = await findSavedIssueCandidates(reference, issues.map(({ id }) => id));
+        const checkSignal = AbortSignal.any([signal, AbortSignal.timeout(2_000)]);
+        const checks = await Promise.all(
+          candidates.map((candidate) => checkSavedIssue(githubUrl, candidate, checkSignal)),
+        );
+        checkedIssues = checks.filter((check) => check !== null);
+      }
+      ({ issuesRemoved } = await saveRepositoryIssues(reference, issues, checkedIssues));
     } catch {
       return Response.json(
         {
@@ -171,17 +237,22 @@ export async function POST(request: Request) {
         pagesFetched,
         entriesFetched,
         issuesReturned: issues.length,
+        issuesRemoved,
         maxPages: MAX_PAGES,
         maxIssues: MAX_ISSUES,
         note: "A bounded sample was checked. Older or additional issues may be omitted.",
       },
     });
-  } catch {
+  } catch (error) {
+    if (signal.aborted || (error instanceof DOMException && error.name === "TimeoutError")) {
+      return Response.json(
+        { error: "Could not complete the GitHub requests within the time limit. Try again later." },
+        { status: 504 },
+      );
+    }
+
     return Response.json(
-      {
-        error:
-          "Could not complete the GitHub requests within the time limit. Try again later.",
-      },
+      { error: "Could not reach GitHub to fetch issues. Try again later." },
       { status: 502 },
     );
   }

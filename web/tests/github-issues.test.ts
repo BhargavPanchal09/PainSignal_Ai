@@ -1,12 +1,17 @@
 import { afterEach, expect, test, vi } from "vitest";
 
 import { POST } from "../src/app/api/github/issues/route";
-import { saveRepositoryIssues } from "@/lib/github/save-issues";
+import {
+  findSavedIssueCandidates,
+  saveRepositoryIssues,
+} from "@/lib/github/save-issues";
 
 vi.mock("@/lib/github/save-issues", () => ({
+  findSavedIssueCandidates: vi.fn().mockResolvedValue([]),
   saveRepositoryIssues: vi.fn().mockResolvedValue({
     repositoryId: "00000000-0000-4000-8000-000000000001",
     issuesSaved: 0,
+    issuesRemoved: 0,
   }),
 }));
 
@@ -71,7 +76,7 @@ test("returns an error when the GitHub request times out", async () => {
 
   const response = await POST(request);
 
-  expect(response.status).toBe(502);
+  expect(response.status).toBe(504);
 
   const body: unknown = await response.json();
 
@@ -372,4 +377,109 @@ test("returns a helpful error when saving issues fails", async () => {
     error:
       "Issues were fetched from GitHub, but could not be saved. Try again later.",
   });
+});
+
+test("explains that a redirected repository needs its current URL", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(new Response(null, {
+    status: 301,
+    headers: { Location: "https://api.github.com/repositories/1/issues" },
+  }));
+  vi.stubGlobal("fetch", fetchMock);
+
+  const response = await POST(new Request("http://localhost/api/github/issues", {
+    method: "POST",
+    body: JSON.stringify({ repositoryUrl: "https://github.com/example/older-name" }),
+  }));
+
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({
+    error: "GitHub redirected this repository. Open it on GitHub and paste its current homepage URL.",
+  });
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith(expect.any(URL), expect.objectContaining({
+    redirect: "manual",
+  }));
+});
+
+test("reports a connection failure separately from a timeout", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
+
+  const response = await POST(new Request("http://localhost/api/github/issues", {
+    method: "POST",
+    body: JSON.stringify({ repositoryUrl: "https://github.com/example/example" }),
+  }));
+
+  expect(response.status).toBe(502);
+  expect(await response.json()).toEqual({
+    error: "Could not reach GitHub to fetch issues. Try again later.",
+  });
+});
+
+
+test.each([301, 404, 410])("cleans up an older issue when GitHub returns %i", async (status) => {
+  const candidate = {
+    id: "00000000-0000-4000-8000-000000000001",
+    github_id: "10",
+    number: 3,
+    imported_at: "2026-01-01 00:00:00.123456+00",
+  };
+  vi.mocked(findSavedIssueCandidates).mockResolvedValueOnce([candidate]);
+  vi.mocked(saveRepositoryIssues).mockResolvedValueOnce({
+    repositoryId: "00000000-0000-4000-8000-000000000002",
+    issuesSaved: 0,
+    issuesRemoved: 1,
+  });
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(Response.json([]))
+    .mockResolvedValueOnce(new Response(null, { status }));
+  vi.stubGlobal("fetch", fetchMock);
+
+  const response = await POST(new Request("http://localhost/api/github/issues", {
+    method: "POST",
+    body: JSON.stringify({ repositoryUrl: "https://github.com/example/example" }),
+  }));
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ sample: { issuesRemoved: 1 } });
+  expect(fetchMock).toHaveBeenNthCalledWith(
+    2,
+    new URL("https://api.github.com/repos/example/example/issues/3"),
+    expect.objectContaining({ redirect: "manual" }),
+  );
+  expect(vi.mocked(saveRepositoryIssues).mock.lastCall?.[2]).toEqual([
+    { candidate, issue: null },
+  ]);
+});
+
+test("keeps older issues that still exist or could not be verified", async () => {
+  const candidates = [3, 2, 1].map((number) => ({
+    id: String(number),
+    github_id: String(number + 100),
+    number,
+    imported_at: "2026-01-01 00:00:00+00",
+  }));
+  const freshIssue = {
+    id: 103,
+    number: 3,
+    title: "Older issue with an updated title",
+    body: null,
+    state: "closed",
+    html_url: "https://github.com/example/example/issues/3",
+  };
+  vi.mocked(findSavedIssueCandidates).mockResolvedValueOnce(candidates);
+  vi.stubGlobal("fetch", vi.fn()
+    .mockResolvedValueOnce(Response.json([]))
+    .mockResolvedValueOnce(Response.json(freshIssue))
+    .mockResolvedValueOnce(new Response(null, { status: 429 }))
+    .mockRejectedValueOnce(new DOMException("Timed out", "TimeoutError")));
+
+  const response = await POST(new Request("http://localhost/api/github/issues", {
+    method: "POST",
+    body: JSON.stringify({ repositoryUrl: "https://github.com/example/example" }),
+  }));
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ sample: { issuesRemoved: 0 } });
+  expect(vi.mocked(saveRepositoryIssues).mock.lastCall?.[2]).toEqual([
+    { candidate: candidates[0], issue: freshIssue },
+  ]);
 });

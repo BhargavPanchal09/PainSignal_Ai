@@ -16,9 +16,43 @@ type RepositoryReference = {
   repository: string;
 };
 
+export type SavedIssueCandidate = {
+  id: string;
+  github_id: string;
+  number: number;
+  imported_at: string;
+};
+
+export type CheckedSavedIssue = {
+  candidate: SavedIssueCandidate;
+  issue: ImportedIssue | null;
+};
+
+export async function findSavedIssueCandidates(
+  reference: RepositoryReference,
+  importedIds: number[],
+) {
+  const result = await getDatabasePool().query<SavedIssueCandidate>(
+    `
+      SELECT i.id, i.github_id, i.number, i.imported_at::text AS imported_at
+      FROM issues AS i
+      JOIN repositories AS r ON r.id = i.repository_id
+      WHERE lower(r.owner) = lower($1)
+        AND lower(r.name) = lower($2)
+        AND NOT (i.github_id = ANY($3::bigint[]))
+      ORDER BY i.imported_at, i.number
+      LIMIT 3
+    `,
+    [reference.owner, reference.repository, importedIds],
+  );
+
+  return result.rows;
+}
+
 export async function saveRepositoryIssues(
   reference: RepositoryReference,
   issues: ImportedIssue[],
+  checkedIssues: CheckedSavedIssue[],
 ) {
   const client = await getDatabasePool().connect();
 
@@ -42,6 +76,31 @@ export async function saveRepositoryIssues(
 
     if (!repositoryId) {
       throw new Error("The repository could not be saved.");
+    }
+
+    let issuesRemoved = 0;
+    for (const { candidate, issue } of checkedIssues) {
+      // Match the checked version so a concurrent import can refresh the row safely.
+      const checkedVersion = [repositoryId, candidate.id, candidate.imported_at];
+      if (issue === null) {
+        const deleted = await client.query(
+          `
+            DELETE FROM issues
+            WHERE repository_id = $1 AND id = $2 AND imported_at = $3
+          `,
+          checkedVersion,
+        );
+        issuesRemoved += deleted.rowCount ?? 0;
+      } else {
+        await client.query(
+          `
+            UPDATE issues
+            SET title = $4, body = $5, state = $6, html_url = $7, imported_at = NOW()
+            WHERE repository_id = $1 AND id = $2 AND imported_at = $3
+          `,
+          [...checkedVersion, issue.title, issue.body, issue.state, issue.html_url],
+        );
+      }
     }
 
     for (const issue of issues) {
@@ -84,6 +143,7 @@ export async function saveRepositoryIssues(
     return {
       repositoryId,
       issuesSaved: issues.length,
+      issuesRemoved,
     };
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
