@@ -2,9 +2,10 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 import { GET } from "../src/app/api/repositories/search/route";
 import { findSimilarRepositoryIssues } from "@/lib/github/similar-issues";
-import { searchRepositoryIssues } from "@/lib/github/search-issues";
+import { findSavedIssueByNumber, searchRepositoryIssues } from "@/lib/github/search-issues";
 
 vi.mock("@/lib/github/search-issues", () => ({
+  findSavedIssueByNumber: vi.fn(),
   searchRepositoryIssues: vi.fn(),
 }));
 
@@ -110,3 +111,36 @@ test("routes similarity searches to the ranker and keeps its result order", asyn
   );
   expect(searchRepositoryIssues).not.toHaveBeenCalled();
 });
+
+test.each(["keyword", "similarity"])(
+  "looks up a saved issue number directly in %s mode",
+  async (mode) => {
+    const issue = {
+      id: "20b4b698-1fdc-43be-9a55-d3295eb55b74",
+      number: 4448,
+      title: "Theme selection fails",
+      state: "open" as const,
+      html_url: "https://github.com/test-owner/test-repo/issues/4448",
+    };
+    vi.mocked(findSavedIssueByNumber).mockResolvedValueOnce([issue]);
+
+    const parameters = new URLSearchParams({
+      repositoryUrl: "https://github.com/test-owner/test-repo",
+      query: " #4448 ",
+      mode,
+    });
+    const response = await GET(
+      new Request(`http://localhost/api/repositories/search?${parameters}`),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      mode: "issue-number",
+      issues: [issue],
+      limit: 1,
+    });
+    expect(findSavedIssueByNumber).toHaveBeenCalledWith("test-owner", "test-repo", 4448);
+    expect(searchRepositoryIssues).not.toHaveBeenCalled();
+    expect(findSimilarRepositoryIssues).not.toHaveBeenCalled();
+  },
+);

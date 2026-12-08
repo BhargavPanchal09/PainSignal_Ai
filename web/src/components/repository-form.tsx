@@ -30,6 +30,7 @@ const sampleResponseSchema = z.object({
 });
 
 const savedResponseSchema = z.object({
+  mode: z.enum(["similarity", "issue-number"]).optional(),
   issues: z.array(issueSchema.extend({ id: z.uuid() })),
 });
 
@@ -181,7 +182,13 @@ export function RepositoryForm() {
       const savedIssues = savedResult.data.issues;
 
       setIssues(savedIssues);
-      if (isSimilarity && savedIssues.length > 0) {
+      if (savedResult.data.mode === "issue-number") {
+        setMessage(
+          savedIssues.length > 0
+            ? `Found saved issue #${savedIssues[0].number}.`
+            : `Issue ${query} is not saved for this repository.`,
+        );
+      } else if (isSimilarity && savedIssues.length > 0) {
         setMessage(
           `Showing the ${savedIssues.length} closest saved issues for “${query}”. Check the original reports to judge relevance.`,
         );

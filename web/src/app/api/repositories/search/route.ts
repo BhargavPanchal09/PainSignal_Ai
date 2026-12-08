@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { repositoryReferenceSchema } from "@/lib/github/repository-url";
-import { searchRepositoryIssues } from "@/lib/github/search-issues";
+import { findSavedIssueByNumber, searchRepositoryIssues } from "@/lib/github/search-issues";
 
 const searchRequestSchema = z.object({
   repositoryUrl: repositoryReferenceSchema,
@@ -37,6 +37,18 @@ export async function GET(request: Request) {
   const { query, mode } = result.data;
 
   try {
+    const issueReference = /^#([0-9]+)$/.exec(query);
+    if (issueReference) {
+      const issues = await findSavedIssueByNumber(owner, repository, Number(issueReference[1]));
+      return Response.json({
+        repository: { owner, repository },
+        query,
+        mode: "issue-number",
+        issues,
+        limit: 1,
+      });
+    }
+
     if (mode === "similarity") {
       const { findSimilarRepositoryIssues, SIMILAR_ISSUE_LIMIT } =
         await import("@/lib/github/similar-issues");
