@@ -1,26 +1,68 @@
 # PainSignal AI
 
-Turn messy GitHub issues into clear, actionable insights.
+PainSignal AI helps maintainers find potentially related reports in a public GitHub repository. It saves a sample of issues to PostgreSQL and lets you search by phrase, description, or issue number.
 
-## Project goal
+[**Open the live demo**](https://pain-signal-ai-jet.vercel.app)
 
-Help maintainers discover potentially related GitHub issues
-and inspect the original reports.
-
-Similar reports do not necessarily share the same root cause.
-
-## Live demo
-
-[Open PainSignal AI](https://pain-signal-ai-jet.vercel.app) to explore potentially related issues from a public GitHub repository.
+## Try it with 98.css
 
 1. Paste `https://github.com/jdan/98.css` into **GitHub repository URL**.
-2. Click **Analyze repository** to fetch and save a sample of recent issues, or **Load saved issues** to reuse an existing import.
-3. In **Search saved issues**, enter `the close button icon is missing`, select **Similarity**, and click **Search**.
-4. Try `#226` for an exact lookup of the window button icon report, if it was included in the saved sample. Use **View on GitHub** to read the original report.
+2. Click **Analyze repository** to fetch and save issues. If this repository has already been imported, **Load saved issues** shows the stored results.
+3. Enter `the close button icon is missing`, select **Similarity**, and click **Search**.
+4. Click **View on GitHub** to read the original report. You can also search for `#226` to retrieve that issue directly if it was included in the import.
 
-Keyword search matches text in saved titles and descriptions. Similarity search ranks a sample of saved issues by how closely they match your description.
+## How search works
 
-## Dependency audit
+| Input | What the app does |
+| --- | --- |
+| **Keyword**, such as `button` | Finds the literal phrase in saved issue titles and descriptions, ignoring case. |
+| **Similarity**, such as `the close button icon is missing` | Uses MiniLM embeddings to rank up to 20 recent saved issues and returns up to five matches. |
+| **Issue number**, such as `#226` | Looks up that exact number in the selected repository's saved issues, whichever search mode is selected. |
+
+Each import checks at most three GitHub API pages and saves up to 20 issues. Pull requests are filtered out. Searches use stored data, so run another import if you need newer reports. Similarity scores suggest related reports. Read the originals before deciding whether two reports describe the same bug.
+
+## Run locally
+
+Use Node.js 24, npm, and a PostgreSQL database. The deployed app uses Neon Postgres.
+
+```sh
+git clone https://github.com/BhargavPanchal09/PainSignal_Ai.git
+cd PainSignal_Ai/web
+npm ci
+```
+
+Create `web/.env.local` with these two variables. For Neon, use the pooled connection string for `DATABASE_URL` and the direct connection string for `DATABASE_URL_UNPOOLED`. Keep both credentials in your local environment.
+
+```dotenv
+DATABASE_URL=your_pooled_connection_string
+DATABASE_URL_UNPOOLED=your_direct_connection_string
+```
+
+From `web`, apply the database migration and start Next.js.
+
+```sh
+node --env-file=.env.local scripts/migrate.mjs
+npm run dev
+```
+
+Open [localhost:3000](http://localhost:3000). The first similarity search downloads the model weights and can take longer than later searches.
+
+## Development checks
+
+Run these commands from `web`.
+
+```sh
+npm test
+npm run lint
+npm run build
+```
+
+## Stack and deployment
+
+The app uses Next.js, TypeScript, Tailwind CSS, Neon Postgres, Transformers.js, and Vitest. The public deployment runs on Vercel with `web` as its project root and `DATABASE_URL` set in Production. The Vercel install command is `ONNXRUNTIME_NODE_INSTALL=skip npm ci` so the build uses the bundled CPU runtime without downloading optional CUDA files.
+
+<details>
+<summary>Dependency audit history from November 2026</summary>
 
 Checked on November 14, 2026:
 
@@ -54,3 +96,5 @@ Audit results do not guarantee that the application is secure.
 - npm audit --omit=dev reported zero findings.
 - Tooling advisories remain unresolved. No forced downgrade was applied.
 - Tests and builds passing do not resolve security advisories.
+
+</details>
