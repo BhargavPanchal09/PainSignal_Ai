@@ -1,25 +1,38 @@
 # PainSignal AI
 
-PainSignal AI helps maintainers find potentially related reports in a public GitHub repository. It saves a sample of issues to PostgreSQL and lets you search by phrase, description, or issue number.
+Have a bug and want to know if someone has already reported it? PainSignal AI helps you find related GitHub issues. Paste a public repository link, describe the problem in your own words, and open the original reports that look relevant.
 
-[**Open the live demo**](https://pain-signal-ai-jet.vercel.app)
+[**Try the live app**](https://pain-signal-ai-jet.vercel.app)
 
-## Try it with 98.css
+## Try it in three steps
 
-1. Paste `https://github.com/jdan/98.css` into **GitHub repository URL**.
-2. Click **Analyze repository** to fetch and save issues. If this repository has already been imported, **Load saved issues** shows the stored results.
-3. Enter `the close button icon is missing`, select **Similarity**, and click **Search**.
-4. Click **View on GitHub** to read the original report. You can also search for `#226` to retrieve that issue directly if it was included in the import.
+### 1. Save issues from a GitHub repository
 
-## How search works
+Paste `https://github.com/jdan/98.css` into **GitHub repository URL** and click **Analyze repository**. The app saves up to 20 issues from a sample of recent GitHub activity. On a later visit, use **Load saved issues** to see what was already imported.
 
-| Input | What the app does |
+![PainSignal AI analyzing the 98.css repository and confirming that 20 issues were saved](docs/screenshots/01-import-issues.jpg)
+
+### 2. Describe the problem in your own words
+
+In **Search saved issues**, enter `window buttons do not render SVG icons`, choose **Similarity**, and click **Search**. In this example, the first match is **#226**, a report about missing window button icons.
+
+![Similarity search for window buttons that do not render SVG icons, with issue 226 ranked first](docs/screenshots/02-similarity-search.jpg)
+
+### 3. Open the original issue
+
+Click **View on GitHub** to read the full report and its comments. If you already know the issue number, enter `#226` in the search box to open just that saved result. This works with either search mode selected.
+
+![Searching for issue number 226 returns one result with a View on GitHub link](docs/screenshots/03-exact-issue-lookup.jpg)
+
+## Which search should I use?
+
+| What you know | What to do |
 | --- | --- |
-| **Keyword**, such as `button` | Finds the literal phrase in saved issue titles and descriptions, ignoring case. |
-| **Similarity**, such as `the close button icon is missing` | Uses MiniLM embeddings to rank up to 20 recent saved issues and returns up to five matches. |
-| **Issue number**, such as `#226` | Looks up that exact number in the selected repository's saved issues, whichever search mode is selected. |
+| A word or phrase from the report | Choose **Keyword** and try a word like `button`. |
+| A description of the problem | Choose **Similarity** and describe what happened. |
+| The issue number | Enter the number with a `#`, such as `#226`. |
 
-Each import checks at most three GitHub API pages and saves up to 20 issues. Pull requests are filtered out. Searches use stored data, so run another import if you need newer reports. Similarity scores suggest related reports. Read the originals before deciding whether two reports describe the same bug.
+Searches use the saved sample. Run **Analyze repository** again to refresh it. Similarity suggests reports to read, and the originals help you decide whether they describe the same bug.
 
 ## Run locally
 
